@@ -9,13 +9,15 @@
 //   setAccountUser(user)                  from the page's watchAccount() callback
 
 import {
-    signUp, sendPasswordLink, changePassword, addCourt, removeCourt, ownCourts,
+    signUp, sendPasswordLink, changePassword, addCourt, removeCourt, courtsOf, canManageCourts,
     accountDeletionPlan, deleteAccount,
     INITIAL_COURTS, MAX_COURTS, MIN_PASSWORD_LENGTH,
 } from "./auth.js?v=4";
 import { showToast } from "./toast.js?v=4";
 
 let currentUser = null;
+/** Org whose courts the panel shows - admins pick any org, everybody else sees their own. */
+let courtsOrgId = null;
 let options = { onLogin: null, onLogout: null };
 let signUpDialog, accountDialog, backdrop;
 
@@ -129,20 +131,31 @@ export function openSignUp() {
 
 // ========================================= Account panel ===================================== //
 
+/** Orgs the account sees courts of, as [{ id, name }] - own org first (see loadAccount()). */
+function orgsOf(user) {
+    const orgs = new Map();
+    user.courts.forEach((c) => { if (!orgs.has(c.org)) orgs.set(c.org, c.orgName); });
+    return [...orgs].map(([id, name]) => ({ id, name }));
+}
+
 function renderCourts(user) {
-    const courts = ownCourts(user);
+    const orgs = orgsOf(user);
+    if (!user.isAdmin || !orgs.some((o) => o.id === courtsOrgId)) courtsOrgId = user.orgId || orgs[0]?.id || null;
+    const orgId = courtsOrgId;
+    const courts = courtsOf(user, orgId);
+    const canManage = canManageCourts(user, orgId);
     const error = el('p', { class: 'acc_error acc_hidden', role: 'alert' });
 
     const rows = courts.map((court) => el('li', { class: 'acc_court' },
         el('span', { class: 'acc_court_name', text: `Court ${court.court}` }),
         el('span', { class: 'acc_court_channel', text: `Channel ${court.channel}`, title: `match-${court.channel}` }),
-        user.isOwner ? el('button', {
+        canManage ? el('button', {
             type: 'button', class: 'acc_icon_button',
-            title: courts.length <= 1 ? 'Your organisation needs at least one court' : `Remove Court ${court.court}`,
+            title: courts.length <= 1 ? 'An organisation needs at least one court' : `Remove Court ${court.court}`,
             'aria-label': `Remove Court ${court.court}`,
             disabled: courts.length <= 1,
             onclick: async (event) => {
-                const ok = window.confirm(`Remove Court ${court.court}?\n\nIts score data is deleted, and stream links to it stop working.`);
+                const ok = window.confirm(`Remove Court ${court.court} of ${court.orgName}?\n\nIts score data is deleted, and stream links to it stop working.`);
                 if (!ok) return;
                 const button = event.currentTarget;
                 button.disabled = true;
@@ -156,26 +169,35 @@ function renderCourts(user) {
             },
         }, icon('delete')) : null));
 
-    const add = user.isOwner ? el('button', {
+    const add = canManage ? el('button', {
         type: 'button', class: 'acc_secondary acc_add',
         disabled: courts.length >= MAX_COURTS,
         title: courts.length >= MAX_COURTS ? `Up to ${MAX_COURTS} courts` : null,
         onclick: async (event) => {
             setError(error, '');
-            const message = await busy(event.currentTarget, 'Adding…', () => addCourt(currentUser));
+            const message = await busy(event.currentTarget, 'Adding…', () => addCourt(currentUser, orgId));
             if (message) setError(error, message);
             else showToast('✅', 'Court added', 2500);
         },
     }, icon('add'), 'Add court') : null;
 
-    return el('section', { class: 'acc_section' },
+    // Admins manage the courts of every org - pick which one
+    const picker = user.isAdmin && orgs.length > 1 ? el('select', {
+        class: 'acc_select', 'aria-label': 'Organisation',
+        onchange: (event) => {
+            courtsOrgId = event.currentTarget.value;
+            const section = accountDialog.querySelector('.acc_courts_section');
+            if (section) section.replaceWith(renderCourts(currentUser));
+        },
+    }, orgs.map((o) => el('option', { value: o.id, selected: o.id === orgId, text: o.name }))) : null;
+
+    return el('section', { class: 'acc_section acc_courts_section' },
         el('h3', { text: 'Courts' }),
+        picker,
         courts.length
             ? el('ul', { class: 'acc_courts' }, rows)
             : el('p', { class: 'acc_note', text: 'No courts assigned to your organisation.' }),
-        user.isOwner ? null : el('p', { class: 'acc_note', text: user.isAdmin
-            ? 'As an admin you operate every court. Courts of console orgs are managed in the Firebase Console.'
-            : `The courts of ${user.orgName} are managed by an admin.` }),
+        canManage ? null : el('p', { class: 'acc_note', text: `The courts of ${user.orgName} are managed by an admin.` }),
         error,
         add);
 }
@@ -355,7 +377,7 @@ export function setAccountUser(user) {
     }
     // Rebuilding an open panel would throw away a half-typed password - only the courts change on a refresh
     if (accountDialog?.open) {
-        const courts = accountDialog.querySelector('.acc_section');
+        const courts = accountDialog.querySelector('.acc_courts_section');
         if (courts) courts.replaceWith(renderCourts(user));
     }
 }

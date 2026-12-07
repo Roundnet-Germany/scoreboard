@@ -65,8 +65,9 @@
         },
         "channels": {
           "$channel": {
-            // Add or remove a court of the owner's own org; the last one stays
-            ".write": "auth != null && root.child('orgs/' + $org + '/owner').val() === auth.uid && root.child('accounts/' + auth.uid + '/org').val() === $org && (newData.exists() || newData.parent().hasChildren())",
+            // Add or remove a court: the owner in its own org, admins in every
+            // org (console orgs too); the last one stays
+            ".write": "auth != null && (root.child('accounts/' + auth.uid + '/role').val() === 'admin' || (root.child('orgs/' + $org + '/owner').val() === auth.uid && root.child('accounts/' + auth.uid + '/org').val() === $org)) && (newData.exists() || newData.parent().hasChildren())",
             // Court number; the channel has to be claimed for this org
             ".validate": "$channel.matches(/^[0-9]{1,6}$/) && newData.isNumber() && newData.val() >= 1 && newData.val() <= 999 && newData.parent().parent().parent().parent().child('channel_registry/' + $channel).val() === $org"
           }
@@ -79,12 +80,13 @@
     // Public, so the sign-up can pick free numbers. Claimed only if no org has
     // it and match-<channel> was never written (so channels of console orgs are
     // out of reach - scripts/backfill-channel-registry.mjs registers those too),
-    // and only together with adding it to the claimer's own self-service org.
-    // Released by that org's owner together with removing it from the org.
+    // and only together with adding it to the claimer's own self-service org
+    // (admins: to any org). Released by that org's owner (or an admin)
+    // together with removing it from the org.
     "channel_registry": {
       ".read": true,
       "$channel": {
-        ".write": "auth != null && ((!data.exists() && !root.child('match-' + $channel).exists() && newData.parent().parent().child('orgs/' + newData.val() + '/owner').val() === auth.uid && newData.parent().parent().child('orgs/' + newData.val() + '/channels/' + $channel).exists()) || (!newData.exists() && root.child('orgs/' + data.val() + '/owner').val() === auth.uid && !newData.parent().parent().child('orgs/' + data.val() + '/channels/' + $channel).exists()))",
+        ".write": "auth != null && ((!data.exists() && !root.child('match-' + $channel).exists() && (newData.parent().parent().child('orgs/' + newData.val() + '/owner').val() === auth.uid || root.child('accounts/' + auth.uid + '/role').val() === 'admin') && newData.parent().parent().child('orgs/' + newData.val() + '/channels/' + $channel).exists()) || (!newData.exists() && (root.child('orgs/' + data.val() + '/owner').val() === auth.uid || root.child('accounts/' + auth.uid + '/role').val() === 'admin') && !newData.parent().parent().child('orgs/' + data.val() + '/channels/' + $channel).exists()))",
         ".validate": "$channel.matches(/^[0-9]{1,6}$/) && newData.isString()"
       }
     },
