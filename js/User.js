@@ -9,13 +9,17 @@ export class User {
      * @param {Array<{org: string, orgName: string, court: number, channel: number}>} props.courts
      *        Courts this account may operate - admins get all of them
      * @param {boolean} props.isAdmin
+     * @param {boolean} [props.isOwner] - Owner of a self-service org (sign-up on the
+     *        site): may add and remove the org's courts in the account panel
      */
-    constructor({ email, orgId, orgName, courts, isAdmin }) {
+    constructor({ email, orgId, orgName, courts, isAdmin, isOwner = false }) {
         this.email = email;
         this.orgId = orgId;
         this.displayName = orgName || email;
         this.courts = courts;
         this.isAdmin = isAdmin;
+        this.isOwner = isOwner;
+        this.orgName = orgName;
         // Internal channel numbers (match-<n>) for the permission checks in Scoreboard
         this.channels = courts.map((c) => c.channel);
         this.isAuthenticated = true;

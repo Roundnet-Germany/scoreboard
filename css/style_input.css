@@ -392,19 +392,7 @@ header .tab_link i {
   font-size: 16px;
 }
 
-/* Logout inside the account element - same as on the overview (style_overview.css) */
-header .account_logout {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border-radius: 5px;
-  background-color: #00000011;
-  color: var(--text-primary);
-}
-
-header .account_logout i {
-  font-size: 18px;
-}
+/* Account button inside the account element: css/account.css (.account_open) */
 
 /* Loading state (html.is-loading): until the selected court's data is in -
    on page load, after login and on a court switch. Content is dimmed and

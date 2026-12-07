@@ -93,7 +93,6 @@ export class Scoreboard {
         this.$settingsEntries = $('.setting_entry.boolean input');
         this.$urlOutputContainer = $('.url_output_container');
         this.$urlOutput = $('.url_output');
-        this.$logoutButton = $('#logout');
         this.$scoreHistoryContainer = $('.score_history');
         this.$matchStatisticsContainer = $('.match_statistics');
         this.$matchPreviewContainer = $('.match_preview');
@@ -767,15 +766,7 @@ export class Scoreboard {
         this.$otherTimerButton.click(() => onRunningTimerClick(this.$otherTimerButton));
         this.$teamTimerButtons.add(this.$otherTimerButton).on('mouseleave', (event) => $(event.currentTarget).removeClass('fresh'));
 
-        // Logout button handler (nutzt User.logout() für Firebase signOut)
-        this.$logoutButton.click(() => {
-            if (this.user && typeof this.user.logout === 'function') {
-                this.user.logout();
-            } else {
-                localStorage.clear();
-                location.reload();
-            }
-        });
+        // Logout: account panel (accountPanel.js, wired up in main.js)
     }
 
 

@@ -209,7 +209,8 @@ html.is-loading .page_spinner {
   cursor: pointer;
 }
 
-/* Signed in: same element as in the input panel's header (style_input.css) */
+/* Signed in: same element as in the input panel's header (style_input.css);
+   the account button (.account_open) is styled in account.css */
 .account_user {
   display: flex;
   align-items: center;
@@ -250,26 +251,11 @@ html.is-loading .page_spinner {
   letter-spacing: 0.03em;
 }
 
-.account_logout {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  border: none;
-  border-radius: 5px;
-  background-color: #00000011;
-  color: var(--text-primary);
-  cursor: pointer;
-}
-
-.account_login:hover,
-.account_logout:hover {
+.account_login:hover {
   opacity: 0.8;
 }
 
-.account_login:focus-visible,
-.account_logout:focus-visible {
+.account_login:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }

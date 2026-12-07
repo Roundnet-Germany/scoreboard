@@ -23,6 +23,7 @@
     <script type="module" src="js/overview.js?v=4"></script>
     <link rel="stylesheet" href="css/style_overview.css?v=4">
     <link rel="stylesheet" href="css/toast.css?v=4">
+    <link rel="stylesheet" href="css/account.css?v=4">
     <link rel="stylesheet" href="css/whats-new.css?v=4">
     <script type="module" src="js/whatsNew.js?v=4"></script>
 </head>
@@ -62,14 +63,23 @@
             <dialog id="login_dialog" class="login_dialog" aria-labelledby="login_title">
                 <!-- Same field names and autocomplete as the input panel's login, so password managers fill both -->
                 <form id="login_form" method="post" action="#">
-                    <h2 id="login_title">Log in</h2>
+                    <!-- Closed with the x, a click outside or Escape - like the account panel -->
+                    <div class="login_head">
+                        <h2 id="login_title">Log in</h2>
+                        <button type="button" id="login_close" class="login_close" aria-label="Close" title="Close"><i class="material-symbols-rounded" aria-hidden="true">close</i></button>
+                    </div>
                     <label for="login_email">Email</label>
                     <input type="email" id="login_email" name="email" autocomplete="username" required>
                     <label for="login_password">Password</label>
                     <input type="password" id="login_password" name="password" autocomplete="current-password" required>
                     <p id="login_error" class="login_error hidden" role="alert"></p>
+                    <p id="login_info" class="login_info hidden" role="status"></p>
+                    <!-- Sign-up dialog and account panel: js/accountPanel.js -->
+                    <div class="login_links">
+                        <button type="button" id="login_forgot">Forgot password?</button>
+                    </div>
                     <div class="login_actions">
-                        <button type="button" id="login_cancel" class="secondary">Cancel</button>
+                        <button type="button" id="login_signup" class="secondary">Create an account</button>
                         <button type="submit" id="login_submit" class="primary">Log in</button>
                     </div>
                 </form>

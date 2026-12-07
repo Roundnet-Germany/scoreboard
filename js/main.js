@@ -1,7 +1,8 @@
 // import firebase config
 import { get, ref, update, onValue, runTransaction, serverTimestamp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-database.js";
 import { db, auth, signOut } from "./firebase_config.js?v=4";
-import { resolveCourt, watchAccount, login, withTimeout } from "./auth.js?v=4";
+import { resolveCourt, watchAccount, login, withTimeout, sendPasswordLink } from "./auth.js?v=4";
+import { initAccountUi, openSignUp, openAccountPanel, setAccountUser } from "./accountPanel.js?v=4";
 import { Scoreboard } from "./Scoreboard.js?v=4";
 import { showToast } from "./toast.js?v=4";
 
@@ -74,12 +75,11 @@ if (typeof window !== 'undefined') window.AUTH_DEBUG = AUTH_DEBUG;
 // Initialize variables for global usage
 let loggedInUser;
 let scoreboard;
-let $logoutButton, $userString;
+let $userString;
 
 // =========================================== Page Load ======================================= //
 
 $(document).ready(async function () {
-    $logoutButton = $('button#logout');
     $userString = $('header #username');
 
     // Just logged out (User.logout() reloads the page)
@@ -330,9 +330,40 @@ async function handleAuthentication(scoreboard) {
         }
     });
 
+    // Sign-up dialog and account panel (accountPanel.js) - "Account" in the header
+    initAccountUi({
+        onLogin: () => $('#auth #email').trigger('focus'),
+        onLogout: () => loggedInUser?.logout(),
+    });
+    $('#open_account').on('click', () => openAccountPanel());
+    $('#login_signup').on('click', () => openSignUp());
+    $('#login_forgot').on('click', async () => {
+        const email = $('#auth #email').val().trim();
+        const message = await sendPasswordLink(email);
+        if (message) showToast("❌", message);
+        else showToast("📧", `If there's an account for ${email}, a link to reset the password is on its way.`, 5000);
+    });
+
     return new Promise((resolve) => {
         watchAccount((user, reason) => {
             if (AUTH_DEBUG) console.log("[Auth] watchAccount", user ? "user=" + user.email : reason);
+            setAccountUser(user);
+
+            // Courts added or removed in the account panel: new court list, and a
+            // removed court that was open switches to the first one
+            if (reason === 'refresh' && user && loggedInUser) {
+                const previousChannel = scoreboard.channel;
+                loggedInUser = user;
+                scoreboard.user = user;
+                // Removed on purpose - no "you don't have access" hint, just the first court
+                if (!user.courtForChannel(previousChannel)) scoreboard.channel = null;
+                scoreboard.updateAvailableChannels();
+                if (scoreboard.channel !== previousChannel) {
+                    scoreboard.subscribeToChannel();
+                    scoreboard.requestRender();
+                }
+                return;
+            }
 
             if (reason === 'signed-out') {
                 // Also covers an expired/revoked session without reload: drop the previous user's courts
