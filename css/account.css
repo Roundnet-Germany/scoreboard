@@ -276,6 +276,18 @@ html.acc_open body {
   border-top: 1px solid var(--acc-line);
 }
 
+.acc_select {
+  width: 100%;
+  height: 36px;
+  margin-bottom: 4px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background-color: var(--acc-field);
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
 .acc_courts {
   display: flex;
   flex-direction: column;

@@ -188,7 +188,7 @@ describe('write config nodes', () => {
     await assertFails(set(ref(d, `accounts/${UID.stranger}`), { org: 'roundnetgermany', role: 'admin' }));
     await assertFails(set(ref(d, `accounts/${UID.stranger}/role`), 'admin'));
   });
-  test('admin can write bridgeConfig, not orgs or accounts (console only)', async () => {
+  test('admin can write bridgeConfig, not org names, accounts or unclaimed channels', async () => {
     await assertSucceeds(set(ref(db('admin'), 'bridgeConfig/fwango/eventName'), 'x'));
     await assertFails(set(ref(db('admin'), 'orgs/roundnetfrance/channels/1'), 13));
     await assertFails(set(ref(db('admin'), `accounts/${UID.france}/role`), 'admin'));
@@ -387,5 +387,41 @@ describe('deleting an account', () => {
     await seed();
     await assertSucceeds(set(ref(db('france'), `accounts/${UID.france}`), null));
     await assertFails(set(ref(db('france'), 'orgs/roundnetfrance/channels/6'), null));
+  });
+});
+
+// Admins manage the courts of every org (js/auth.js addCourt() / removeCourt())
+describe('admins manage courts of every org', () => {
+  const seed = () => env.withSecurityRulesDisabled((ctx) => set(ref(ctx.database()), {
+    ...SEED,
+    orgs: { ...SEED.orgs, soloorg: { name: 'Solo Org', owner: UID.newbie, channels: { 300: 1 } } },
+    accounts: { ...SEED.accounts, [UID.newbie]: { org: 'soloorg', role: 'operator' } },
+    // backfilled channels of the console orgs (scripts/backfill-channel-registry.mjs)
+    channel_registry: { 1: 'roundnetgermany', 20: 'roundnetgermany', 18: 'roundnetbelgium', 300: 'soloorg' },
+  }));
+
+  test('admin adds a court to a console org and a self-service org', async () => {
+    await seed();
+    const d = db('admin');
+    await assertSucceeds(update(ref(d), { '/orgs/roundnetbelgium/channels/400': 2, '/channel_registry/400': 'roundnetbelgium' }));
+    await assertSucceeds(update(ref(d), { '/orgs/soloorg/channels/401': 2, '/channel_registry/401': 'soloorg' }));
+  });
+  test('admin cannot take used or claimed channels', async () => {
+    await seed();
+    const d = db('admin');
+    await assertFails(update(ref(d), { '/orgs/roundnetbelgium/channels/40': 2, '/channel_registry/40': 'roundnetbelgium' }));
+    await assertFails(update(ref(d), { '/orgs/roundnetbelgium/channels/1': 2, '/channel_registry/1': 'roundnetbelgium' }));
+  });
+  test('admin removes courts of any org, never the last one', async () => {
+    await seed();
+    const d = db('admin');
+    await assertSucceeds(update(ref(d), { '/match-20': null, '/orgs/roundnetgermany/channels/20': null, '/channel_registry/20': null }));
+    await assertFails(update(ref(d), { '/orgs/roundnetbelgium/channels/18': null, '/channel_registry/18': null }));
+    await assertFails(update(ref(d), { '/orgs/soloorg/channels/300': null, '/channel_registry/300': null }));
+  });
+  test('operators of console orgs still cannot', async () => {
+    await seed();
+    await assertFails(update(ref(db('germany2')), { '/orgs/roundnetgermany/channels/402': 7, '/channel_registry/402': 'roundnetgermany' }));
+    await assertFails(update(ref(db('germany2')), { '/orgs/roundnetgermany/channels/20': null, '/channel_registry/20': null }));
   });
 });

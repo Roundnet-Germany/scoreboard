@@ -309,21 +309,31 @@ export async function changePassword(currentPassword, newPassword) {
 
 /** Courts of the account's own org (admins' User.courts hold every org's). */
 export function ownCourts(user) {
-    return user.courts.filter((c) => c.org === user.orgId);
+    return courtsOf(user, user.orgId);
 }
 
-/** Adds a court (next number) on a fresh channel. Resolves to null or a message. */
-export async function addCourt(user) {
-    if (!user?.isOwner) return "Courts of this organisation are managed by an admin.";
-    const courts = ownCourts(user);
+/** Courts of an org, as far as the account sees them (admins: every org). */
+export function courtsOf(user, orgId) {
+    return user.courts.filter((c) => c.org === orgId);
+}
+
+/** Whether the account may add and remove an org's courts: its owner, or any admin. */
+export function canManageCourts(user, orgId) {
+    return !!user && !!orgId && (user.isAdmin || (user.isOwner && orgId === user.orgId));
+}
+
+/** Adds a court (next number) on a fresh channel to an org. Resolves to null or a message. */
+export async function addCourt(user, orgId = user?.orgId) {
+    if (!canManageCourts(user, orgId)) return "Courts of this organisation are managed by an admin.";
+    const courts = courtsOf(user, orgId);
     if (courts.length >= MAX_COURTS) return `An organisation can have up to ${MAX_COURTS} courts.`;
     const court = Math.max(0, ...courts.map((c) => c.court)) + 1;
     for (let attempt = 0; attempt < 3; attempt++) {
         try {
             const [channel] = await freeChannels(1);
             await update(ref(db), {
-                [`orgs/${user.orgId}/channels/${channel}`]: court,
-                [`channel_registry/${channel}`]: user.orgId,
+                [`orgs/${orgId}/channels/${channel}`]: court,
+                [`channel_registry/${channel}`]: orgId,
             });
             await refreshAccount();
             return null;
@@ -337,17 +347,17 @@ export async function addCourt(user) {
 /**
  * Removes a court: its mapping, the channel claim and its match data, plus a
  * Playerzone live entry still pointing at it - in one update, while the
- * channel is still the org's. The last court can't be removed.
+ * channel is still the org's. The last court of an org can't be removed.
  */
 export async function removeCourt(user, channel) {
-    if (!user?.isOwner) return "Courts of this organisation are managed by an admin.";
-    const courts = ownCourts(user);
-    if (!courts.some((c) => c.channel === channel)) return "This court doesn't belong to your organisation.";
-    if (courts.length <= 1) return "Your organisation needs at least one court.";
+    const entry = user?.courtForChannel(channel);
+    if (!entry) return "This court isn't one you can manage.";
+    if (!canManageCourts(user, entry.org)) return "Courts of this organisation are managed by an admin.";
+    if (courtsOf(user, entry.org).length <= 1) return "An organisation needs at least one court.";
     try {
         const updates = {
             [`match-${channel}`]: null,
-            [`orgs/${user.orgId}/channels/${channel}`]: null,
+            [`orgs/${entry.org}/channels/${channel}`]: null,
             [`channel_registry/${channel}`]: null,
         };
         const liveGames = (await get(ref(db, 'live_games'))).val() || {};
