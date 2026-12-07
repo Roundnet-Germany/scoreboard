@@ -1,7 +1,7 @@
 import { test, before, after, describe } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertSucceeds, assertFails } from '@firebase/rules-unit-testing';
-import { ref, get, set, update, remove, serverTimestamp } from 'firebase/database';
+import { ref, get, set, update, remove, serverTimestamp, query, orderByChild, equalTo } from 'firebase/database';
 
 // Runs against the local emulator: npm run test:rules (requires Java)
 const RULES = readFileSync(new URL('../database.rules.json', import.meta.url), 'utf8');
@@ -13,6 +13,9 @@ const UID = {
   admin: 'uid-admin',
   orphan: 'uid-account-without-org',
   stranger: 'uid-self-registered-nobody',
+  newbie: 'uid-sign-up',
+  newbie2: 'uid-sign-up-2',
+  colleague: 'uid-colleague-of-sign-up',
 };
 
 // Small excerpt in the format produced by scripts/migrate-to-orgs.mjs
@@ -263,5 +266,126 @@ describe('Playerzone link: app-style updates', () => {
     await assertSucceeds(update(ref(db('france')), { '/match-6/playerzone': null, '/live_games/700': null }));
     await assertFails(update(ref(db('france')), { '/match-1/playerzone': null }));
     await assertFails(set(ref(db('france'), 'match-1/updated_at'), serverTimestamp()));
+  });
+});
+
+// Self-service sign-up (js/auth.js signUp(), addCourt(), removeCourt())
+describe('self-service sign-up and courts', () => {
+  before(reseed);
+  const signUp = (who, org, channels, extra = {}) => ({
+    [`/accounts/${UID[who]}`]: { org, role: 'operator', email: `${who}@example.test` },
+    [`/orgs/${org}`]: { name: 'New Org', owner: UID[who], channels: Object.fromEntries(channels.map((c, i) => [c, i + 1])) },
+    ...Object.fromEntries(channels.map((c) => [`/channel_registry/${c}`, org])),
+    ...extra,
+  });
+
+  test('sign-up needs account, org and registry in one update', async () => {
+    const d = db('newbie');
+    await assertFails(set(ref(d, `accounts/${UID.newbie}`), { org: 'neworg', role: 'operator' }));
+    await assertFails(set(ref(d, 'orgs/neworg'), { name: 'New Org', owner: UID.newbie, channels: { 100: 1 } }));
+    const { [`/channel_registry/100`]: _, ...withoutRegistry } = signUp('newbie', 'neworg', [100]);
+    await assertFails(update(ref(d), withoutRegistry));
+  });
+  test('no admin role, no foreign owner, no existing org', async () => {
+    const d = db('newbie');
+    const asAdmin = signUp('newbie', 'neworg', [100]);
+    asAdmin[`/accounts/${UID.newbie}`] = { ...asAdmin[`/accounts/${UID.newbie}`], role: 'admin' };
+    await assertFails(update(ref(d), asAdmin));
+    const foreignOwner = signUp('newbie', 'neworg', [100]);
+    foreignOwner['/orgs/neworg'] = { ...foreignOwner['/orgs/neworg'], owner: UID.newbie2 };
+    await assertFails(update(ref(d), foreignOwner));
+    await assertFails(update(ref(d), signUp('newbie', 'roundnetgermany', [100])));
+  });
+  test('no channel of another org, and none that was ever used', async () => {
+    const d = db('newbie');
+    await assertFails(update(ref(d), signUp('newbie', 'neworg', [100, 6])));
+    await assertFails(update(ref(d), signUp('newbie', 'neworg', [100, 40])));
+  });
+  test('sign-up with three fresh channels works - and only once', async () => {
+    const d = db('newbie');
+    await assertSucceeds(update(ref(d), signUp('newbie', 'neworg', [100, 101, 102])));
+    await assertFails(update(ref(d), signUp('newbie', 'neworg2', [103])));
+    await assertSucceeds(set(ref(d, 'match-100/phase'), 'Final'));
+  });
+  test('a second sign-up cannot take claimed channels', async () => {
+    await assertFails(update(ref(db('newbie2')), signUp('newbie2', 'otherneworg', [102])));
+    await assertSucceeds(update(ref(db('newbie2')), signUp('newbie2', 'otherneworg', [110])));
+  });
+  test('owner adds a court with a claimed channel', async () => {
+    const d = db('newbie');
+    await assertFails(set(ref(d, 'orgs/neworg/channels/103'), 4));
+    await assertFails(update(ref(d), { '/orgs/neworg/channels/110': 4, '/channel_registry/110': 'neworg' }));
+    await assertSucceeds(update(ref(d), { '/orgs/neworg/channels/103': 4, '/channel_registry/103': 'neworg' }));
+  });
+  test('owner removes courts together with registry and match, never the last', async () => {
+    const d = db('newbie');
+    await assertFails(set(ref(d, 'channel_registry/101'), null));
+    await assertSucceeds(update(ref(d), { '/match-100': null, '/orgs/neworg/channels/100': null, '/channel_registry/100': null }));
+    await assertSucceeds(update(ref(d), { '/orgs/neworg/channels/101': null, '/channel_registry/101': null }));
+    await assertSucceeds(update(ref(d), { '/orgs/neworg/channels/102': null, '/channel_registry/102': null }));
+    await assertFails(update(ref(d), { '/orgs/neworg/channels/103': null, '/channel_registry/103': null }));
+    await assertFails(set(ref(d, 'orgs/neworg/channels'), null));
+  });
+  test('nobody else changes a self-service org, and console orgs stay locked', async () => {
+    await assertFails(update(ref(db('newbie2')), { '/orgs/neworg/channels/103': null, '/channel_registry/103': null }));
+    await assertFails(set(ref(db('newbie2'), 'orgs/neworg/name'), 'x'));
+    await assertFails(set(ref(db('newbie'), 'orgs/neworg/owner'), UID.newbie2));
+    await assertFails(set(ref(db('newbie'), `accounts/${UID.newbie}/role`), 'admin'));
+    await assertFails(update(ref(db('france')), { '/orgs/roundnetfrance/channels/120': 13, '/channel_registry/120': 'roundnetfrance' }));
+    await assertFails(set(ref(db('france'), 'orgs/roundnetfrance/channels/6'), null));
+  });
+});
+
+// Deleting an account (js/auth.js deleteAccount())
+describe('deleting an account', () => {
+  const ORG = { name: 'Solo Org', owner: UID.newbie, channels: { 300: 1, 301: 2 } };
+  const seed = (extraAccounts = {}) => env.withSecurityRulesDisabled((ctx) => set(ref(ctx.database()), {
+    ...SEED,
+    orgs: { ...SEED.orgs, soloorg: ORG },
+    accounts: { ...SEED.accounts, [UID.newbie]: { org: 'soloorg', role: 'operator' }, ...extraAccounts },
+    channel_registry: { 300: 'soloorg', 301: 'soloorg' },
+    'match-300': { phase: 'x' },
+    live_games: { ...SEED.live_games, 502: { channel: 300, org: 'soloorg', court: 1, since: 1 } },
+  }));
+  const wipeOrg = {
+    [`/accounts/${UID.newbie}`]: null, '/orgs/soloorg': null,
+    '/channel_registry/300': null, '/channel_registry/301': null, '/match-300': null, '/match-301': null, '/live_games/502': null,
+  };
+
+  test('members of an org can list its accounts by query, nothing else', async () => {
+    await seed({ [UID.colleague]: { org: 'soloorg', role: 'operator' } });
+    const d = db('newbie');
+    await assertSucceeds(get(query(ref(d, 'accounts'), orderByChild('org'), equalTo('soloorg'))));
+    await assertFails(get(query(ref(d, 'accounts'), orderByChild('org'), equalTo('roundnetfrance'))));
+    await assertFails(get(query(ref(d, 'accounts'), orderByChild('org'))));
+    await assertFails(get(ref(d, 'accounts')));
+    await assertFails(get(query(ref(db('orphan'), 'accounts'), orderByChild('org'), equalTo(null))));
+    await assertFails(get(query(ref(db('stranger'), 'accounts'), orderByChild('org'), equalTo(null))));
+  });
+  test('last account of a self-service org deletes it with everything', async () => {
+    await seed();
+    const d = db('newbie');
+    await assertFails(set(ref(d, `accounts/${UID.newbie}`), null)); // org would be left without its owner
+    await assertFails(update(ref(d), { '/orgs/soloorg': null })); // org without the account
+    await assertSucceeds(update(ref(d), wipeOrg));
+  });
+  test('with a colleague: ownership passes on, then the account goes', async () => {
+    await seed({ [UID.colleague]: { org: 'soloorg', role: 'operator' } });
+    const d = db('newbie');
+    await assertFails(update(ref(d), { [`/accounts/${UID.newbie}`]: null, '/orgs/soloorg/owner': UID.france }));
+    await assertSucceeds(update(ref(d), { [`/accounts/${UID.newbie}`]: null, '/orgs/soloorg/owner': UID.colleague }));
+    await assertSucceeds(update(ref(db('colleague')), { '/orgs/soloorg/channels/301': null, '/channel_registry/301': null }));
+  });
+  test('nobody deletes or takes over a foreign org or account', async () => {
+    await seed({ [UID.colleague]: { org: 'soloorg', role: 'operator' } });
+    await assertFails(update(ref(db('colleague')), { [`/accounts/${UID.colleague}`]: null, '/orgs/soloorg': null }));
+    await assertFails(set(ref(db('colleague'), 'orgs/soloorg/owner'), UID.colleague));
+    await assertFails(set(ref(db('colleague'), `accounts/${UID.newbie}`), null));
+    await assertFails(update(ref(db('france')), { [`/accounts/${UID.france}`]: null, '/orgs/roundnetfrance': null }));
+  });
+  test('console accounts delete only their own entry; the org stays', async () => {
+    await seed();
+    await assertSucceeds(set(ref(db('france'), `accounts/${UID.france}`), null));
+    await assertFails(set(ref(db('france'), 'orgs/roundnetfrance/channels/6'), null));
   });
 });

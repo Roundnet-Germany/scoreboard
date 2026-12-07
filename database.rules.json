@@ -42,16 +42,72 @@
     },
 
     // Org name and channel -> court mapping, public for ?org=&court= links.
+    // Orgs from the console are only changed there. Self-service orgs (sign-up
+    // on the site, js/auth.js signUp()) carry owner = <uid>: created once,
+    // together with the owner's account entry, and the owner adds and removes
+    // its courts - never the last one. Every channel of a self-service org is
+    // claimed in channel_registry first, so no org can take another's channel.
     "orgs": {
-      ".read": true
+      ".read": true,
+      "$org": {
+        // Create: a new org, owned by a signed-in user without an account entry
+        // yet, whose account entry is written in the same update and points here.
+        // Delete: by its owner, together with deleting the owner's account entry
+        // (account deletion in the account panel)
+        ".write": "auth != null && ((!data.exists() && !root.child('accounts/' + auth.uid).exists() && newData.child('owner').val() === auth.uid && newData.parent().parent().child('accounts/' + auth.uid + '/org').val() === $org) || (!newData.exists() && data.child('owner').val() === auth.uid && !newData.parent().parent().child('accounts/' + auth.uid).exists()))",
+        ".validate": "$org.matches(/^[a-z0-9][a-z0-9-]{1,39}$/) && newData.hasChildren(['name', 'channels'])",
+        "name": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 60" },
+        "owner": {
+          // Handed on by the owner to another account of the org - when the
+          // owner deletes its account and the org has further accounts
+          ".write": "auth != null && data.val() === auth.uid && newData.exists() && root.child('accounts/' + newData.val() + '/org').val() === $org",
+          ".validate": "newData.isString()"
+        },
+        "channels": {
+          "$channel": {
+            // Add or remove a court of the owner's own org; the last one stays
+            ".write": "auth != null && root.child('orgs/' + $org + '/owner').val() === auth.uid && root.child('accounts/' + auth.uid + '/org').val() === $org && (newData.exists() || newData.parent().hasChildren())",
+            // Court number; the channel has to be claimed for this org
+            ".validate": "$channel.matches(/^[0-9]{1,6}$/) && newData.isNumber() && newData.val() >= 1 && newData.val() <= 999 && newData.parent().parent().parent().parent().child('channel_registry/' + $channel).val() === $org"
+          }
+        },
+        "$other": { ".validate": false }
+      }
+    },
+
+    // Which org a self-service channel belongs to: channel_registry/<channel> = <org>.
+    // Public, so the sign-up can pick free numbers. Claimed only if no org has
+    // it and match-<channel> was never written (so channels of console orgs are
+    // out of reach - scripts/backfill-channel-registry.mjs registers those too),
+    // and only together with adding it to the claimer's own self-service org.
+    // Released by that org's owner together with removing it from the org.
+    "channel_registry": {
+      ".read": true,
+      "$channel": {
+        ".write": "auth != null && ((!data.exists() && !root.child('match-' + $channel).exists() && newData.parent().parent().child('orgs/' + newData.val() + '/owner').val() === auth.uid && newData.parent().parent().child('orgs/' + newData.val() + '/channels/' + $channel).exists()) || (!newData.exists() && root.child('orgs/' + data.val() + '/owner').val() === auth.uid && !newData.parent().parent().child('orgs/' + data.val() + '/channels/' + $channel).exists()))",
+        ".validate": "$channel.matches(/^[0-9]{1,6}$/) && newData.isString()"
+      }
     },
 
     // Org and role ("operator" | "admin") per account - readable by the
-    // account itself, the full list by admins.
+    // account itself, the full list by admins, and the accounts of one's own
+    // org via a query (orderByChild('org').equalTo(<own org>)) - so deleting an
+    // account knows whether it's the org's last one. Written in the console,
+    // except for the sign-up (a new user creates its own entry once, as
+    // operator of the self-service org it creates in the same update) and
+    // deleting one's own entry - not while still owning an org: the org goes
+    // in the same update, or its ownership to another account.
     "accounts": {
-      ".read": "auth != null && root.child('accounts/' + auth.uid + '/role').val() === 'admin'",
+      ".read": "auth != null && (root.child('accounts/' + auth.uid + '/role').val() === 'admin' || (root.child('accounts/' + auth.uid + '/org').exists() && query.orderByChild === 'org' && query.equalTo === root.child('accounts/' + auth.uid + '/org').val()))",
+      ".indexOn": ["org"],
       "$uid": {
-        ".read": "auth != null && auth.uid === $uid"
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid && ((!data.exists() && newData.child('role').val() === 'operator' && newData.parent().parent().child('orgs/' + newData.child('org').val() + '/owner').val() === auth.uid) || (data.exists() && !newData.exists() && newData.parent().parent().child('orgs/' + data.child('org').val() + '/owner').val() !== auth.uid))",
+        ".validate": "newData.hasChildren(['org', 'role'])",
+        "org": { ".validate": "newData.isString()" },
+        "role": { ".validate": "newData.isString()" },
+        "email": { ".validate": "newData.isString() && newData.val().length <= 320" },
+        "$other": { ".validate": false }
       }
     },
 
@@ -82,7 +138,7 @@
       ".write": "auth != null && root.child('accounts/' + auth.uid + '/role').val() === 'admin'"
     }
 
-    // Everything else (writing orgs and accounts) is locked and maintained
-    // in the Firebase Console.
+    // Everything else (orgs and accounts apart from the self-service sign-up
+    // above) is locked and maintained in the Firebase Console.
   }
 }

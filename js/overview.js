@@ -12,7 +12,8 @@ import { summarizeMatch } from "./matchStatus.js?v=4";
 import { resolveFlag } from "./flags.js?v=4";
 import { pzGamePage } from "./pzBase.js?v=4";
 import { groupSquadGames } from "./squadGroups.js?v=4";
-import { watchAccount, login, logout } from "./auth.js?v=4";
+import { watchAccount, login, logout, sendPasswordLink } from "./auth.js?v=4";
+import { initAccountUi, openSignUp, openAccountPanel, setAccountUser } from "./accountPanel.js?v=4";
 import { showToast } from "./toast.js?v=4";
 
 /** The parts of match-<channel> the overview reads, one listener each. */
@@ -593,13 +594,14 @@ function renderAccount() {
             icon('login'), el('span', { class: 'account_login_label', text: 'Log in' })));
         return;
     }
-    // Same element as in the input panel's header: name, email, admin tag, logout
+    // Same element as in the input panel's header: name, email, admin tag and
+    // the account button (panel with courts, password and log out - accountPanel.js)
     $account[0].replaceChildren(el('div', { class: 'account_user' },
         el('div', { class: 'account_details' },
             el('span', { class: 'account_name', text: account.displayName }),
             el('span', { class: 'account_email', text: account.email })),
         account.isAdmin ? el('span', { class: 'account_tag', text: 'Admin' }) : null,
-        el('button', { type: 'button', class: 'account_logout', id: 'logout', title: 'Log out', 'aria-label': 'Log out' }, icon('logout'))));
+        el('button', { type: 'button', class: 'account_open', id: 'open_account', title: 'Account', 'aria-label': 'Account' }, icon('account_circle'))));
 }
 
 function bindAccount() {
@@ -620,16 +622,34 @@ function bindAccount() {
         if (event.key === 'Escape' && dialog.open) dialog.close();
     });
 
-    $('#account').on('click', '#open_login', () => {
+    const showLogin = () => {
         $error.text('').addClass('hidden');
+        $('#login_info').text('').addClass('hidden');
         openLogin();
         $('#login_email').trigger('focus');
+    };
+    initAccountUi({
+        onLogin: showLogin,
+        onLogout: async () => {
+            await logout();
+            showToast('👋', 'Logged out', 2000);
+        },
     });
-    $('#account').on('click', '#logout', async () => {
-        await logout();
-        showToast('👋', 'Logged out', 2000);
+    $('#account').on('click', '#open_login', showLogin);
+    $('#account').on('click', '#open_account', () => openAccountPanel());
+    $('#login_close').on('click', () => dialog.close());
+    $('#login_signup').on('click', () => {
+        dialog.close();
+        openSignUp();
     });
-    $('#login_cancel').on('click', () => dialog.close());
+    $('#login_forgot').on('click', async function () {
+        $error.text('').addClass('hidden');
+        $('#login_info').text('').addClass('hidden');
+        const email = $('#login_email').val().trim();
+        const message = await sendPasswordLink(email);
+        if (message) $error.text(message).removeClass('hidden');
+        else $('#login_info').text(`If there's an account for ${email}, a link to reset the password is on its way.`).removeClass('hidden');
+    });
 
     $('#login_form').on('submit', async (event) => {
         event.preventDefault();
@@ -646,6 +666,7 @@ function bindAccount() {
 
     watchAccount((user, reason) => {
         account = user;
+        setAccountUser(user);
         // Signing in shows the account's own org - once per page, and not over an org from the link
         if (user?.orgId && !orgFilterFromAccount && !urlParams.has('org')) {
             orgFilterFromAccount = true;

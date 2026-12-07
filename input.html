@@ -8,6 +8,7 @@
     <title>Scoreboards</title>
     <link rel="stylesheet" href="css/base.css?v=4">
     <link rel="stylesheet" href="css/toast.css?v=4">
+    <link rel="stylesheet" href="css/account.css?v=4">
     <link rel="stylesheet" href="css/whats-new.css?v=4">
     <script type="module" src="js/whatsNew.js?v=4"></script>
     <script src="https://code.jquery.com/jquery-3.6.0.min.js" integrity="sha384-vtXRMe3mGCbOeY7l30aIg8H9p3GdeSe4IFlP6G8JMa7o7lXvnz3GFKzPxzJdPfGK" crossorigin="anonymous"></script>
@@ -30,9 +31,16 @@
                     <input type="email" name="email" id="email" autocomplete="username">
                     <label for="password">Password</label>
                     <input type="password" name="password" id="password" autocomplete="current-password">
-                    <div class="auth_actions">
+                    <!-- Sign-up dialog and account panel: js/accountPanel.js -->
+                    <div class="login_links">
+                        <button type="button" id="login_forgot">Forgot password?</button>
                         <a class="auth_back" href="./">Just watching? See all matches</a>
-                        <button id="submit" type="submit">Login</button>
+                    </div>
+                    <div class="auth_actions">
+                        <div class="auth_buttons">
+                            <button type="button" id="login_signup" class="login_signup">Create an account</button>
+                            <button id="submit" type="submit">Login</button>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -76,7 +84,8 @@
                             </div>
                             <span id="admin_tag" style="display: none;">Admin</span>
                         </div>
-                        <button id="logout" class="account_logout" title="Log out" aria-label="Log out"><i class="material-symbols-rounded" aria-hidden="true">logout</i></button>
+                        <!-- Account panel (js/accountPanel.js): courts, password, log out -->
+                        <button id="open_account" class="account_open" title="Account" aria-label="Account"><i class="material-symbols-rounded" aria-hidden="true">account_circle</i></button>
                     </div>
                 </div>
             </header>

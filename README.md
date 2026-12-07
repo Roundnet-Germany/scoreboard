@@ -43,15 +43,16 @@ Jede Org (Verband/Veranstalter) bedient ihre eigenen **Courts 1..n**. Gespeicher
 | Knoten | Inhalt | Lesen | Schreiben |
 |---|---|---|---|
 | `match-<kanal>` | Spielstand | alle | Admins + Accounts, deren Org den Kanal in `channels` hat |
-| `orgs/<org>` | `{ name, channels: { <kanal>: <court> }, theme? }` – `theme` = Stream-Theme der Org für kopierte Stream-Links (Standard `rg`) | alle | nur Console |
-| `accounts/<uid>` | `{ org, role: "operator" \| "admin", email }` | der Account selbst, Admins | nur Console |
+| `orgs/<org>` | `{ name, channels: { <kanal>: <court> }, theme?, owner? }` – `theme` = Stream-Theme der Org für kopierte Stream-Links (Standard `rg`); `owner` = UID bei selbst registrierten Orgs | alle | Console; selbst registrierte Orgs: Anlegen bei der Registrierung, danach Courts durch den `owner` |
+| `channel_registry/<kanal>` | Org, der der Kanal gehört – damit keine Registrierung einen fremden Kanal bekommt | alle | Anlegen/Freigeben nur zusammen mit dem Court in der eigenen, selbst registrierten Org |
+| `accounts/<uid>` | `{ org, role: "operator" \| "admin", email }` | der Account selbst, Admins; die Accounts der eigenen Org per Query (`orderByChild('org').equalTo(<eigene Org>)`) | Console; bei der Registrierung einmalig der eigene Eintrag (nur `operator`); den eigenen Eintrag löschen |
 | `match-<kanal>/playerzone` | `{ game_id, main_game_id, event_id }` des geladenen Playerzone-Spiels | alle | wie `match-<kanal>` |
 | `match-<kanal>/updated_at` | Server-Zeitstempel des letzten Schreibens (Score, Timer) | alle | wie `match-<kanal>` |
 | `live_games/<game_id>` | `{ channel, main_game_id, org, court, since }` – Spiele, die gerade auf einem Court laufen | alle | Admins + Accounts, deren Org den Kanal hat – für den alten **und** den neuen `channel` |
 | `match-<kanal>/squad_auto` | `{ main_game_id, results: { <game_id>: { winner, side } } }` – bekannte Teilspiel-Ergebnisse für den automatischen Squad-Score | alle | wie `match-<kanal>` |
 | `bridgeConfig` | Bridge-Konfiguration | alle | Admins |
 
-Output-Links: `display.html?org=<org>&court=<court>&theme=<theme>` (alt, weiterhin gültig: `?channel=<kanal>`). Login nur per E-Mail.
+Output-Links: `display.html?org=<org>&court=<court>&theme=<theme>` (alt, weiterhin gültig: `?channel=<kanal>`). Login nur per E-Mail; Accounts gibt es per Console oder per Registrierung auf der Seite (siehe unten).
 
 ### Playerzone-Anbindung
 Im Input-Panel unter *Playerzone* ein Turnier, eine Phase und ein Spiel auswählen – oder die Game-ID einfügen, die der Button auf der Spielkarte in der Playerzone kopiert. Das Spiel wird über `GET /api/games/<id>/scoreboard` geladen und wie ein Import übernommen (gesperrte Felder bleiben). Zusätzlich wird es für die Live-Anzeige der Playerzone verknüpft:
@@ -62,6 +63,23 @@ Im Input-Panel unter *Playerzone* ein Turnier, eine Phase und ein Spiel auswähl
 - Zwischenergebnis: `POST /api/games/<id>/scoreboard-sync` lässt die Playerzone den aktuellen Stand aus Firebase speichern – nach jedem Satzende, vor dem Laden eines anderen Spiels, vor *End game* und vor *Reset Scores* (Game-ID jeweils aus `match-<kanal>/playerzone/game_id`), beim Schließen des Tabs per `sendBeacon`. Max. 5 s, schlägt er fehl, gibt es nur einen Hinweis.
 
 Zum Testen gegen eine lokale Playerzone: `input.html?pz=http://localhost:8000` (wird im Browser gemerkt, zurück mit `?pz=default`). Wirkt nur, wenn das Scoreboard selbst auf `localhost` läuft – auf der Live-Seite wird `?pz=` ignoriert.
+
+### Selbst registrieren (Account-Panel)
+In der Übersicht und im Input-Panel unter *Log in → Create an account* (`js/accountPanel.js`, Firebase-Seite in `js/auth.js`):
+
+- **Registrierung:** Name des neuen Teams bzw. der neuen Org, E-Mail und Passwort (min. 8 Zeichen) – jede Registrierung legt eine **neue** Org an; wer zu einer bestehenden Org gehört, bekommt seinen Account weiterhin von einem Admin. Angelegt wird in **einem** Update: Firebase-Auth-User, `accounts/<uid>` (`operator`), eine neue Org `orgs/<org>` mit `owner: <uid>` (ID aus dem Namen, z. B. `roundnet-hamburg`) und **3 Courts** auf frischen Kanälen (oberhalb aller vergebenen, nie benutzt), die in `channel_registry` für die Org reserviert werden. Klappt das nicht, wird der Auth-User wieder gelöscht.
+- **Account-Panel:** Das Account-Icon im Header (statt des früheren Logout-Icons) öffnet ein Overlay mit Org, E-Mail, Courts, Passwort und *Log out*. Passwort ändern (mit dem aktuellen Passwort) oder einen Reset-Link schicken lassen; *Forgot password?* im Login schickt ebenfalls den Link.
+- **Courts:** Owner einer selbst registrierten Org fügen Courts hinzu (nächste Nummer, neuer Kanal, max. 20) oder entfernen sie – samt Spielstand (`match-<kanal>`), Reservierung und `live_games`-Eintrag. Der letzte Court lässt sich nicht entfernen (auch per Regel nicht). Orgs aus der Console zeigen ihre Courts nur an.
+- **Account löschen:** Im Account-Panel unter *Delete account…*, mit Warnung und Passwort-Bestätigung (Firebase löscht nur frisch angemeldete User). Ist es der **letzte Account einer selbst registrierten Org**, gehen Org, alle Courts, deren Spielstände, Reservierungen und `live_games`-Einträge mit – in einem Update. Hat die Org weitere Accounts, geht `owner` an einen davon. Bei Orgs aus der Console wird nur der eigene Eintrag gelöscht, Org und Courts bleiben. Zuletzt wird der Firebase-Auth-User gelöscht. Die Regeln lassen den eigenen Eintrag nur löschen, wenn man danach keine Org mehr besitzt.
+- **Warum `channel_registry`?** Die Regeln können nur gezielt Pfade nachschlagen, nicht über alle Orgs iterieren – „hat irgendeine andere Org Kanal X?“ lässt sich aus `orgs/<org>/channels` also nicht prüfen. `channel_registry` ist der umgekehrte Index Kanal → Org, den die Regeln direkt lesen können; dadurch können auch zwei gleichzeitige Registrierungen nie denselben Kanal bekommen.
+- **Vor dem Deploy der Regeln einmalig:** alle bestehenden Kanäle in `channel_registry` eintragen. Die Regeln lassen ohnehin nur Kanäle ohne `match-<kanal>`-Daten zu; das schließt auch zugewiesene, aber nie benutzte Kanäle aus. Datenbank exportieren, dann:
+
+  ```bash
+  node scripts/backfill-channel-registry.mjs export.json channel_registry.json
+  ```
+
+  und `channel_registry.json` in der Console unter `/channel_registry` importieren. Bekommt eine Console-Org später neue Kanäle, gehört der Eintrag dort auch hin.
+- In der Firebase Console muss unter *Authentication → Sign-in method* „Email/Password“ aktiv sein (ist es für den Login schon); die Mail-Vorlage für den Reset-Link steht unter *Authentication → Templates*.
 
 ### Neue Org anlegen
 1. Account in der Firebase Console unter *Authentication → Users* anlegen und die **User UID** kopieren.
